@@ -1,0 +1,38 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard admin</title>
+<style>:root{color-scheme:light dark}body{font:15px system-ui;max-width:760px;margin:auto;padding:16px}input,select,textarea,button{font:inherit;padding:9px;border-radius:10px;border:1px solid #8886;margin:3px 0}input,textarea{width:100%;box-sizing:border-box}button{cursor:pointer;background:#6c5cff;color:#fff}.k{border:1px solid #8886;border-radius:14px;padding:12px;margin:10px 0}</style></head><body>
+<h2>Dashboard admin</h2><p id="msg" role="status"></p>
+<div id="login" class="k"><input id="em" type="email" placeholder="Email"><input id="pw" type="password" placeholder="Password"><button id="masuk">Masuk</button></div>
+<div id="app" hidden>
+<button data-tab="produk">Produk</button> <button data-tab="akun">Akun pengguna</button> <button data-tab="toko">Nama store</button> <button id="keluar">Keluar</button>
+<div id="isi"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+const db=supabase.createClient(SB_URL,SB_KEY),$=s=>document.querySelector(s),E=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let tab="produk";const info=m=>$("#msg").textContent=m;
+const cek=r=>{if(r.error){info("Gagal: "+r.error.message);throw r.error}return r.data};
+async function mulai(){const {data:{user}}=await db.auth.getUser();let ok=false;
+if(user){const p=cek(await db.from("dw_profil").select("role,banned").eq("id",user.id).single());ok=p.role=="admin"&&!p.banned;if(!ok){await db.auth.signOut();info("Akun ini bukan admin.")}}
+$("#login").hidden=ok;$("#app").hidden=!ok;if(ok)tampil()}
+const F=(p={})=>`<div class="k" data-id="${p.id||""}"><input name="nama" placeholder="Nama produk" value="${E(p.nama)}"><select name="jenis"><option value="produk">Produk</option><option value="projectFile" ${p.jenis=="projectFile"?"selected":""}>Project File</option></select><input name="kategori" placeholder="Kategori" value="${E(p.kategori)}"><input name="harga" type="number" placeholder="Harga" value="${E(p.harga)}"><textarea name="deskripsi" placeholder="Deskripsi">${E(p.deskripsi)}</textarea><label>Foto sampul<input name="foto" type="file" accept="image/*"></label>
+<button data-a="simpan">Simpan</button>${p.id?` <button data-a="hapus">Hapus</button><textarea name="stok" placeholder="Tambah stok: satu akun/kode/link per baris"></textarea><button data-a="stok">Tambah stok (sisa ${p.stok})</button>`:""}</div>`;
+async function tampil(){const el=$("#isi");
+if(tab=="produk")el.innerHTML="<h3>Tambah produk</h3>"+F()+"<h3>Daftar produk</h3>"+cek(await db.from("dw_produk").select("*").eq("aktif",true).order("id")).map(F).join("");
+if(tab=="akun")el.innerHTML=cek(await db.from("dw_profil").select("*").order("email")).map(u=>`<div class="k" data-id="${u.id}"><b>${E(u.email)}</b> ${u.banned?"(diblokir)":""}<label>Saldo<input name="saldo" type="number" min="0" value="${u.saldo}"></label><select name="role">${["user","reseller","admin"].map(r=>`<option ${r==u.role?"selected":""}>${r}</option>`).join("")}</select> <button data-a="akun">Simpan</button> <button data-a="ban" data-v="${!u.banned}">${u.banned?"Buka blokir":"Blokir"}</button></div>`).join("");
+if(tab=="toko")el.innerHTML=`<div class="k"><input name="toko" value="${E(cek(await db.from("dw_toko").select("nama").single()).nama)}"><button data-a="toko">Simpan</button></div>`}
+const kecil=f=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>{const c=document.createElement("canvas"),r=Math.min(1,700/Math.max(i.width,i.height));c.width=i.width*r;c.height=i.height*r;c.getContext("2d").drawImage(i,0,0,c.width,c.height);ok(c.toDataURL("image/jpeg",.75))};i.onerror=no;i.src=URL.createObjectURL(f)});
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
+if(b.id=="masuk"){const r=await db.auth.signInWithPassword({email:$("#em").value,password:$("#pw").value});if(r.error)return info("Email atau password salah.");info("");return mulai()}
+if(b.id=="keluar"){await db.auth.signOut();return location.reload()}
+if(b.dataset.tab){tab=b.dataset.tab;return tampil()}
+const a=b.dataset.a;if(!a)return;const k=b.closest(".k"),id=k.dataset.id,v=n=>k.querySelector(`[name=${n}]`).value;b.disabled=true;
+try{
+if(a=="simpan"){const d={nama:v("nama").trim(),jenis:v("jenis"),kategori:v("kategori")||"Umum",harga:+v("harga"),deskripsi:v("deskripsi")},f=k.querySelector("[name=foto]").files[0];if(!d.nama||d.harga<1){info("Isi nama dan harga.");return}if(f)d.gambar=await kecil(f);cek(await(id?db.from("dw_produk").update(d).eq("id",id):db.from("dw_produk").insert(d)))}
+if(a=="hapus"){if(!b.dataset.ya){b.dataset.ya=1;b.textContent="Klik lagi untuk hapus";return}cek(await db.from("dw_produk").update({aktif:false}).eq("id",id))}
+if(a=="stok"){const rows=v("stok").split("\n").map(x=>x.trim()).filter(Boolean).map(isi=>({produk_id:+id,isi}));if(!rows.length)return;cek(await db.from("dw_stok").insert(rows));const r=await db.from("dw_stok").select("id",{count:"exact",head:true}).eq("produk_id",id).eq("terjual",false);cek(r);cek(await db.from("dw_produk").update({stok:r.count}).eq("id",id))}
+if(a=="akun")cek(await db.from("dw_profil").update({saldo:+v("saldo"),role:v("role")}).eq("id",id));
+if(a=="ban")cek(await db.from("dw_profil").update({banned:b.dataset.v=="true"}).eq("id",id));
+if(a=="toko")cek(await db.from("dw_toko").update({nama:v("toko").trim()}).eq("id",1));
+info("Tersimpan.");tampil()}finally{b.disabled=false}});
+mulai();
+</script></body></html>
